@@ -104,13 +104,13 @@ class BusGainControls:
     def _bus_gain_state(self, mix):
         return getattr(self, '_bus_gains', {}).get(mix)
 
-    def _bus_factor(self, state):
-        return 0 if state['mute'] else ui_to_raw(state['level'], 'dice_db') / UNITY
-
     def _bus_scaled(self, raw, state):
         if not math.isfinite(float(raw)) or not 0 <= float(raw) <= NATIVE_LIMITS['dice_db']:
             raise ValueError('Invalid native bus coefficient from FFADO')
-        value = 0 if self._is_zero(raw) else round(float(raw) * self._bus_factor(state))
+        if self._is_zero(raw) or state['mute']:
+            return 0
+        factor = ui_to_raw(state['level'], 'dice_db') / UNITY
+        value = round(float(raw) * factor)
         if value > NATIVE_LIMITS['dice_db']:
             raise ValueError('Bus gain exceeds the hardware coefficient range; lower the bus or channel gain')
         return value
@@ -133,8 +133,10 @@ class BusGainControls:
     @serialized_output
     def read_bus_gain(self, out_id):
         mix = self.outputs[out_id]['mix']
-        # Reconcile all cells before exposing a session master value.
+        # Only an active software master has baselines to reconcile.
         for col in range(len(self.columns)):
+            if self._bus_gain_state(mix) is None:
+                break
             self._get_cell(self.roles['fader'][0], mix, col)
         state = self._bus_gain_state(mix)
         return {'name': self.config.names.get('bus:' + str(mix), self.outputs[out_id]['name']),
@@ -159,12 +161,12 @@ class BusGainControls:
         pair = self.linked_outputs(out_id) if linked else (out_id,)
         buses = [self.outputs[channel]['mix'] for channel in pair]
         path = self.roles['fader'][0]
-        # Finish external-edit reconciliation before taking the snapshot.
-        for channel in pair:
-            self.read_bus_gain(channel)
-        old = deepcopy(self._bus_gains)
+        # Use one scoped snapshot for external-edit detection, diffing and rollback.
         native = {(bus, col): self.helper.get_cell(path, *self._coordinates(bus, col))
                   for bus in buses for col in range(len(self.columns))}
+        for (bus, col), raw in native.items():
+            self._bus_read_cell(bus, col, raw)
+        old = self._bus_gains.copy()
         states = {}
         for bus in buses:
             state = deepcopy(self._bus_gain_state(bus))
@@ -178,11 +180,20 @@ class BusGainControls:
                 state['mute'] = restore_mute
             states[bus] = state
         # Preflight every coefficient, including both stereo legs, before writes.
-        changes = {(bus, col): self._bus_scaled(raw, state)
-                   for bus, state in states.items() for col, raw in state['cells'].items()}
+        changes = {}
+        for bus, state in states.items():
+            for col, base in state['cells'].items():
+                actual = native[bus, col]
+                target = self._bus_scaled(base, state)
+                if target != actual and not (self._is_zero(target) and self._is_zero(actual)):
+                    changes[bus, col] = target
         self._bus_gains.update(states)
         attempted = []
         try:
+            if not changes:
+                # Only the stored master setting changed (e.g. a drag while muted).
+                self._save_bus_gains()
+                return
             self._save_soft_mutes()
             for (bus, col), raw in changes.items():
                 attempted.append((bus, col))

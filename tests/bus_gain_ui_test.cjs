@@ -36,13 +36,12 @@ const context = vm.createContext({
     change = callback; getScale = scaleCallback;
     return {set: v => { label.value = v; }};
   },
-  throttled(key, value, task) { pending.push(() => task(value)); },
   postJson(url, body, device) { writes.push({...body, device}); return Promise.resolve(); },
   markOutputs() {}, saveViewSelection() {}, loadMix() {}, loadMuteRecovery() {},
   showMasterName(name) { caption = name; }, masterHardwareName: node('hardwareName'),
   masterName: node('masterName'),
   toast(message) { throw Error(message); },
-  ffadoApi: {cancel() {}, serial: (key, task) => task(), latest: async (key, url) => ({name: url.includes('bus%2F0') ? 'Mixer/Out:01' : 'Mixer/Out:02', level: 100 * 60 / 66, mute: false})},
+  ffadoApi: {cancel() {}, serial: (key, task) => new Promise(resolve => pending.push(() => resolve(task()))), latest: async (key, url) => ({name: url.includes('bus%2F0') ? 'Mixer/Out:01' : 'Mixer/Out:02', level: 100 * 60 / 66, mute: false})},
 });
 context.window = context;
 vm.runInContext(source.slice(source.indexOf('function outputPartner('), source.indexOf('var outputLinkBusy')), context);
@@ -64,7 +63,7 @@ const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve()
   pending.shift()(); await flush();
   assert.equal(writes[0].out, 'bus/0', 'delayed gain retains its original bus');
   assert.equal(writes[0].device, 'device-a');
-  node('masterMute').events.click(); await flush();
+  node('masterMute').events.click(); pending.shift()(); await flush();
   assert.equal(writes[1].out, 'bus/1', 'mute targets the selected bus');
   assert.equal(writes[1].control, 'mute'); assert.equal(writes[1].value, true);
   context.STEREO_BUSES = [0];
@@ -89,7 +88,7 @@ const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve()
     assert.equal(node('masterMute').textContent, active ? 'On' : 'Off');
     assert.equal(node('masterMute')['aria-pressed'], String(active));
     assert.equal(node('master').classList.contains('muted'), active, 'Dim is red only when On');
-    node('masterMute').events.click(); await flush();
+    node('masterMute').events.click(); pending.shift()(); await flush();
     assert.equal(writes.at(-1).out, 'dice/dim');
     assert.equal(writes.at(-1).control, 'mute');
     assert.equal(writes.at(-1).value, active, 'Dim toggle sends the inverse active state as mute');

@@ -61,16 +61,6 @@ function send(strip, control, value, mix = currentMix, device = ACTIVE_DEVICE) {
       if (mix === currentMix && device === ACTIVE_DEVICE) { loadMuteRecovery(); loadMix(); }
     });
 }
-// Other UI controls retain their existing 50 ms leading/trailing throttle.
-var pendingVals = {}, sendTimers = {};
-function throttled(key, value, fn) {
-  if (sendTimers[key]) { pendingVals[key] = value; return; }
-  fn(value);
-  sendTimers[key] = setTimeout(function () {
-    sendTimers[key] = null;
-    if (key in pendingVals) { var v = pendingVals[key]; delete pendingVals[key]; fn(v); }
-  }, 50);
-}
 // Capture bus and GUID at the user gesture, not at the timer callback.
 // Serialize writes to each control: a slow first D-Bus request must not
 // overtake the latest fader position and leave the hardware at a stale level.
@@ -1191,31 +1181,47 @@ hideBox.addEventListener("change", function () {
 });
 
 // ---- master (output) fader: Main, Phones or a bus ----
-function writeOutput(out, control, value, device = ACTIVE_DEVICE) {
-  controlWriteRevision++;
-  var key = (device || '') + '|' + out;
+var pendingOutputWrites = Object.create(null);
+var queuedMasterLevels = new Map();
+var lastMasterSend = new Map();
+
+function enqueueOutput(key, task) {
   pendingOutputWrites[key] = (pendingOutputWrites[key] || 0) + 1;
-  return window.ffadoApi.serial('output|' + key, function () {
-    return postJson('/api/output', {out:out, control:control, value:value}, device);
-  }).finally(function () {
+  return window.ffadoApi.serial('output|' + key, task).finally(function () {
     if (--pendingOutputWrites[key] === 0) delete pendingOutputWrites[key];
   });
 }
-var pendingOutputWrites = Object.create(null);
+function writeOutput(out, control, value, device = ACTIVE_DEVICE) {
+  controlWriteRevision++;
+  var key = (device || '') + '|' + out;
+  // A mute or explicit gain commit separates gestures on either side of it.
+  queuedMasterLevels.delete(key);
+  return enqueueOutput(key, () => postJson('/api/output', {out, control, value}, device));
+}
+function sendMasterLevel(out, value, device) {
+  controlWriteRevision++;
+  var key = (device || '') + '|' + out;
+  var queued = queuedMasterLevels.get(key);
+  if (queued) { queued.value = value; return; }
+  var sample = {value};
+  queuedMasterLevels.set(key, sample);
+  enqueueOutput(key, async function () {
+    var delay = 50 - (Date.now() - (lastMasterSend.get(key) || 0));
+    if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+    if (queuedMasterLevels.get(key) === sample) queuedMasterLevels.delete(key);
+    lastMasterSend.set(key, Date.now());
+    return postJson('/api/output', {out, control: 'fader', value: sample.value}, device);
+  }).catch(function (e) {
+    toast("Output change failed: " + e.message);
+    if ((out.startsWith('dice/') || out.startsWith('bus/')) && out === currentOut && device === ACTIVE_DEVICE) loadMaster();
+  });
+}
 var masterEl = document.getElementById("master");
 var masterToken = 0, masterReady = false, masterHardwareControlled = false;
 var masterFader = makeFader(document.getElementById("masterTrack"), document.getElementById("masterHandle"),
   document.getElementById("masterVal"), function (v) {
     if (!masterReady) return;  // Never send a stale output's displayed level.
-    controlWriteRevision++;
-    var out = currentOut, device = ACTIVE_DEVICE;
-    throttled("out|" + (device || '') + '|' + out, v, function (x) {
-      writeOutput(out, "fader", x, device)
-        .catch(function (e) {
-          toast("Output change failed: " + e.message);
-          if ((out.startsWith('dice/') || out.startsWith('bus/')) && out === currentOut && device === ACTIVE_DEVICE) loadMaster();
-        });
-    });
+    sendMasterLevel(currentOut, v, ACTIVE_DEVICE);
   }, function () { return masterReady && !masterHardwareControlled; }, function () {
     return OUTPUTS.find(function (output) { return output.id === currentOut; })?.gainScale || GAIN_SCALE;
   });

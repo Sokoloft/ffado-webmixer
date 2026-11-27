@@ -1,4 +1,5 @@
 """DICE per-bus software gain preserves channel levels and physical outputs."""
+from collections import Counter
 import contextlib
 import io
 import json
@@ -54,6 +55,47 @@ def test_bus_gain_changes_only_selected_bus_and_preserves_channel_faders(mixer):
     mixer.write_linked_output('bus/0', 'fader', ui(0))
     assert native(mixer, 0) == before
     assert 'dice/master' not in mixer.outputs
+
+
+@pytest.mark.parametrize('linked', [False, True])
+def test_master_io_is_limited_to_changed_cells_on_selected_buses(mixer, linked, monkeypatch):
+    buses = (2, 3) if linked else (3,)
+    if linked:
+        mixer.config.settings['stereo_buses'] = [2]
+    path = mixer.roles['fader'][0]
+    for bus in buses:
+        mixer.write(bus, 'ch/00', 'mute', True)
+        mixer.helper.set_cell(path, *mixer._coordinates(bus, 2), 16)
+    reads, writes = Counter(), Counter()
+    read, write = mixer.helper.get_cell, mixer.helper.set_cell
+
+    def record_read(path, row, col):
+        reads[row, col] += 1
+        return read(path, row, col)
+
+    def record_write(path, row, col, value):
+        writes[row, col] += 1
+        return write(path, row, col, value)
+
+    monkeypatch.setattr(mixer.helper, 'get_cell', record_read)
+    monkeypatch.setattr(mixer.helper, 'set_cell', record_write)
+    scoped = Counter(mixer._coordinates(bus, col) for bus in buses for col in range(len(mixer.columns)))
+    active = Counter(mixer._coordinates(bus, col) for bus in buses for col in range(1, len(mixer.columns))
+                     if col % 3 != 2)
+    mixer.write_linked_output('bus/3', 'fader', ui(-6))
+    assert writes == active
+    assert reads == scoped + active  # One snapshot plus changed-cell verification.
+    writes.clear()
+    mixer.write_linked_output('bus/3', 'fader', ui(-6))
+    assert not writes
+    mixer.write_linked_output('bus/3', 'mute', True)
+    writes.clear()
+    mixer.write_linked_output('bus/3', 'fader', ui(-12))
+    assert not writes
+    mixer.write_linked_output('bus/3', 'mute', False)
+    assert writes == active
+    mixer.write(3, 'ch/00', 'mute', False)
+    assert native(mixer, 3)[0] == db_to_raw(-12, 'dice_db')
 
 
 @pytest.mark.parametrize('silence', ['mute', 'fader'])

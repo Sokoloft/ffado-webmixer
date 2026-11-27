@@ -44,7 +44,7 @@ function refreshRemoteControls(panel) {
       var revision = controlWriteRevision;
       var protectedWrites = Object.keys(queuedControlWrites);
       var outputKey = (device || '') + '|' + out;
-      var outputBusy = !!pendingOutputWrites[outputKey] || ('out|' + outputKey) in pendingVals;
+      var outputBusy = !!pendingOutputWrites[outputKey];
       var state = await readJson(panel === 'strips' ? '/api/state?mix=' + mix :
         '/api/output?out=' + encodeURIComponent(out), device);
       if (device !== ACTIVE_DEVICE || (panel === 'strips' ?
@@ -53,8 +53,7 @@ function refreshRemoteControls(panel) {
       if (revision !== controlWriteRevision) { job.again = true; continue; }
       if (panel === 'strips') {
         if (!applyStripState(state, protectedWrites)) await loadMix();
-      } else if (!outputBusy && !pendingOutputWrites[outputKey] &&
-                 !(('out|' + outputKey) in pendingVals) && masterReady) {
+      } else if (!outputBusy && !pendingOutputWrites[outputKey] && masterReady) {
         applyMasterState(state);
       }
     }
