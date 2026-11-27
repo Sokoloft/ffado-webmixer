@@ -46,7 +46,9 @@ def test_setting_is_saved_globally_and_visible_on_another_device(tmp_path, monke
     try:
         api.register(app, first, lambda event: None, startup_config=root)
         assert app.routes[('GET', '/api/settings')]()['skip_loading_screen'] is False
-        payload.update({'skip_loading_screen': True, 'theme': 'light',
+        assert 'close_to_tray' not in app.routes[('GET', '/api/settings')]()
+        payload.update({'close_to_tray': False, 'start_minimized_to_tray': True,
+                        'skip_loading_screen': True, 'theme': 'light',
                         'accent_overrides': {'light': '#123456'}})
         assert app.routes[('POST', '/api/settings')]() == {'ok': True}
 
@@ -54,6 +56,8 @@ def test_setting_is_saved_globally_and_visible_on_another_device(tmp_path, monke
         reloaded = Config(root.path)
         reloaded.load()
         assert reloaded.settings['skip_loading_screen'] is True
+        assert reloaded.settings['close_to_tray'] is False
+        assert reloaded.settings['start_minimized_to_tray'] is True
         assert reloaded.settings['theme'] == 'light'
         assert reloaded.settings['accent_overrides'] == {'light': '#123456'}
         assert reloaded.settings['_startup_preferences_migrated'] is True
@@ -66,6 +70,8 @@ def test_setting_is_saved_globally_and_visible_on_another_device(tmp_path, monke
         api.register(another_app, second, lambda event: None, startup_config=root)
         assert another_app.routes[('GET', '/api/settings')]()['skip_loading_screen'] is True
         settings = another_app.routes[('GET', '/api/settings')]()
+        assert settings['close_to_tray'] is False
+        assert settings['start_minimized_to_tray'] is True
         assert settings['theme'] == 'light'
         assert settings['accent_overrides'] == {'light': '#123456'}
         settings['accent_overrides']['light'] = '#ffffff'

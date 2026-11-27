@@ -9,7 +9,8 @@ from flask import jsonify, request
 from ..themes import theme_path, available_themes
 
 
-_APPLICATION_PREFERENCES = ('skip_loading_screen', 'theme', 'accent_overrides')
+_APPLICATION_PREFERENCES = ('skip_loading_screen', 'theme', 'accent_overrides',
+                            'close_to_tray', 'start_minimized_to_tray')
 
 
 @contextmanager
@@ -68,7 +69,8 @@ def _validate_settings(msg):
     if not isinstance(msg, dict):
         raise ValueError('Settings must be a JSON object')
     clean = {}
-    for key in ('hide_minimized', 'hide_minimized_buses', 'enable_qjackctl', 'skip_loading_screen'):
+    for key in ('hide_minimized', 'hide_minimized_buses', 'enable_qjackctl', 'skip_loading_screen',
+                'close_to_tray', 'start_minimized_to_tray'):
         if key in msg:
             if not isinstance(msg[key], bool):
                 raise ValueError(f'{key} must be a boolean')
@@ -188,7 +190,10 @@ def register(app, config, broadcast, startup_config=None, bus_count=None):
             settings = deepcopy(config.settings)
             if startup_config is not None:
                 for key in _APPLICATION_PREFERENCES:
-                    settings[key] = deepcopy(startup_config.settings[key])
+                    if key in startup_config.settings:
+                        settings[key] = deepcopy(startup_config.settings[key])
+                    else:
+                        settings.pop(key, None)
         return jsonify(settings)
 
     @app.post('/api/settings')

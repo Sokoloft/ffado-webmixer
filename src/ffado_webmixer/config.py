@@ -11,6 +11,7 @@ DEFAULT_SETTINGS = {
     "hide_minimized": False,
     "hide_minimized_buses": False,
     "skip_loading_screen": False,
+    "start_minimized_to_tray": False,
     "enable_qjackctl": False,
     "last_device_guid": None,  # last selected physical mixer; session selections remain per browser
     "mix": 0,
@@ -52,6 +53,7 @@ def _theme_name(value):
 def _settings(value):
     settings = deepcopy(_object(value, 'settings'))
     for key in ('desktop_integration_prompted', 'hide_minimized', 'hide_minimized_buses',
+                'close_to_tray', 'start_minimized_to_tray',
                 'skip_loading_screen', 'enable_qjackctl', '_startup_preferences_migrated'):
         if key in settings and not isinstance(settings[key], bool):
             raise ValueError(f'{key} must be a boolean')

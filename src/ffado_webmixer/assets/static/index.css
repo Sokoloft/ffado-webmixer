@@ -576,3 +576,5 @@ body.bus-tabs-mode #outbox .bus-group { display:none; }
 @media (max-width:650px) {
   .bus-tab .bus-grip, .bus-tab.minimized .bus-grip { width:22px; }
 }
+
+html:not(.qt-client) .desktop-tray-option { display: none; }

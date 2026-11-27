@@ -1140,6 +1140,7 @@ function loadAbout() {
 }
 
 function openSettings() {
+  refreshClosePreference();
   overlay.hidden = false;
   gear.classList.add("open");
   showTab(currentTab);                            // reopens on the tab you used last
@@ -1157,14 +1158,33 @@ document.getElementById("dlgClose").addEventListener("click", closeSettings);
 overlay.addEventListener("mousedown", function (e) { if (e.target === overlay) closeSettings(); });   // click outside the box
 document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !overlay.hidden) closeSettings(); });
 
-var skipLoadingScreenBox = document.getElementById("skipLoadingScreen");
-skipLoadingScreenBox.addEventListener("change", function () {
-  var requested = skipLoadingScreenBox.checked;
-  skipLoadingScreenBox.disabled = true;
-  savePreference('loading screen preference', { skip_loading_screen: requested }, null, function () {
-    if (skipLoadingScreenBox.checked === requested) skipLoadingScreenBox.checked = !requested;
-  }, true).finally(function () { skipLoadingScreenBox.disabled = false; });
+var desktopPreferences = [
+  ['skipLoadingScreen', 'skip_loading_screen', 'loading screen preference'],
+  ['close_to_tray', 'close_to_tray', 'close behavior'],
+  ['start_minimized_to_tray', 'start_minimized_to_tray', 'startup behavior']
+];
+desktopPreferences.forEach(function ([id, key, label]) {
+  var box = document.getElementById(id);
+  box.addEventListener('change', function () {
+    var requested = box.checked;
+    box.disabled = true;
+    savePreference(label, { [key]: requested }, null, function () {
+      box.checked = !requested;
+    }, true).finally(function () { box.disabled = false; });
+  });
 });
+// The native first-close dialog can save this choice while the page is hidden.
+function refreshClosePreference() {
+  var box = document.getElementById('close_to_tray');
+  if (!box.indeterminate || document.hidden || !window.pywebview) return;
+  readJson('/api/settings').then(function (settings) {
+    if (box.indeterminate && typeof settings.close_to_tray === 'boolean') {
+      box.checked = settings.close_to_tray;
+      box.indeterminate = false;
+    }
+  }).catch(function (error) { console.error('Could not refresh close preference', error); });
+}
+document.addEventListener('visibilitychange', refreshClosePreference);
 var confirmedHideMin = false;
 var confirmedQjackctl = false;
 hideBox.addEventListener("change", function () {
@@ -2260,7 +2280,10 @@ Promise.all([
   confirmedHideBuses = hideBusesBox.checked;
   confirmedHideMin = hideBox.checked;
   confirmedSideWidth = settings.side_width || 0;
-  skipLoadingScreenBox.checked = !!settings.skip_loading_screen;
+  desktopPreferences.forEach(function ([id, key]) {
+    document.getElementById(id).checked = !!settings[key];
+  });
+  document.getElementById('close_to_tray').indeterminate = settings.close_to_tray === undefined;
   setQjackctlEnabled(!!settings.enable_qjackctl);
   confirmedQjackctl = qjackctlEnabled;
   row.classList.toggle("hide-min", hideBox.checked);
@@ -2322,7 +2345,11 @@ document.getElementById("aboutOpenMixer").addEventListener("click", function (ev
 
 // Hide the fullscreen control in pywebview, regardless of screen size.
 function detectPywebviewClient() {
-  if (window.pywebview) document.documentElement.classList.add("pywebview-client");
+  if (!window.pywebview) return;
+  document.documentElement.classList.add("pywebview-client");
+  if (['qtwebengine', 'qtwebkit'].includes(window.pywebview.platform)) {
+    document.documentElement.classList.add("qt-client");
+  }
 }
 detectPywebviewClient();
 window.addEventListener("pywebviewready", detectPywebviewClient);

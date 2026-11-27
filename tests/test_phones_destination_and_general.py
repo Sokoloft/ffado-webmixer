@@ -163,13 +163,14 @@ class GeneralSettingsLayout(unittest.TestCase):
         self.assertLess(options.index('id="skipLoadingScreen"'), options.index('id="hideMin"'))
         self.assertLess(options.index('id="hideMin"'), options.index('id="enableQjackctl"'))
         self.assertEqual(options.count('general-option-column'), 2)
-        self.assertEqual(options.count('general-option-check'), 4)
-        self.assertEqual(options.count('general-option-copy'), 4)
+        self.assertEqual(options.count('general-option-check'), 6)
+        self.assertEqual(options.count('general-option-copy'), 6)
         self.assertIn('grid-template-columns: repeat(2, minmax(0, 1fr))', css)
         self.assertIn('text-align: center', css)
         self.assertIn('@media (max-width: 480px)', css)
         self.assertIn('grid-template-columns: minmax(0, 1fr)', css)
-        for key in ('hideMin', 'hideMinBuses', 'skipLoadingScreen', 'enableQjackctl'):
+        for key in ('hideMin', 'hideMinBuses', 'skipLoadingScreen', 'enableQjackctl',
+                    'close_to_tray', 'start_minimized_to_tray'):
             self.assertEqual(options.count('id="'+key+'"'), 1)
         self.assertEqual(options.count('id="minCount"'), 1)
 

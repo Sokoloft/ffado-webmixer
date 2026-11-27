@@ -86,25 +86,19 @@ def run_window(title, theme='dark', skip_loading_screen=False, config=None, *, p
     )
     icon_api.attach_window(window)
 
+    def setup_native_window():
+        from PyQt6.QtWidgets import QApplication, QMainWindow
+        if not isinstance(window.native, QMainWindow):
+            return
+        QApplication.instance().setDesktopFileName('ffado-webmixer')
+        icon_api.attach_qt()
+        if config is not None:
+            from .system_tray import MixerTray
+            tray = MixerTray(window.native, config)
+            window.events.closing += tray.on_close
+            window.hidden = tray.start_hidden()
 
-    def set_desktop_identity():
-        try:
-            from PyQt6.QtGui import QGuiApplication
-            app = QGuiApplication.instance()
-            if app:
-                app.setDesktopFileName('ffado-webmixer')
-                icon_api.attach_qt()
-        except (ImportError, RuntimeError, AttributeError):
-            # Browser/webview backend without Qt: taskbar grouping is handled
-            # by the desktop environment instead.
-            pass
-
-    # Set the desktopFileName as early as the Qt backend allows: waiting until
-    # shown is often too late for Plasma to match the initial Wayland surface.
-    before_show = getattr(window.events, 'before_show', None)
-    if before_show is not None:
-        before_show += set_desktop_identity
-    window.events.shown += set_desktop_identity  # fallback for older pywebview
+    window.events.before_show += setup_native_window
 
     if config is not None:
         def save_window_size():
@@ -133,4 +127,4 @@ def run_window(title, theme='dark', skip_loading_screen=False, config=None, *, p
             time.sleep(max(0, MIN_LOADING_SECONDS - (time.monotonic() - started)))
         window.load_url(mixer_url)
 
-    webview.start(open_mixer, icon=str(theme_icon))
+    webview.start(open_mixer, gui=os.getenv('PYWEBVIEW_GUI', 'qt'), icon=str(theme_icon))

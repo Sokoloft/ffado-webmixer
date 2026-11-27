@@ -7,4 +7,4 @@ argon2-cffi>=23.1,<26
 Flask>=3.0,<4
 Werkzeug>=3.0,<4
 dbus-python>=1.3
-pywebview[qt]>=5.0
+pywebview[qt]>=5.3
