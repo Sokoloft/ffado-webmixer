@@ -180,6 +180,9 @@ def _channel_mute_memory(value):
                 or type(col) is not int or not 0 <= col < len(memory['columns'])
                 or type(item.get('mute')) is not bool or (bus, col) in seen):
             raise ValueError('Invalid channel mute state')
+        if 'raw' in item and (not item['mute'] or type(item['raw']) not in (int, float)
+                              or not 0 <= item['raw'] <= 65535):
+            raise ValueError('Invalid saved channel mute coefficient')
         seen.add((bus, col))
     return memory
 

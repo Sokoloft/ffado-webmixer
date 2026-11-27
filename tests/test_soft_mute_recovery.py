@@ -162,8 +162,11 @@ class SoftwareMuteRecoveryTests(unittest.TestCase):
         new_raw = self.mixer._matrix_mutes[(0, 0)]
         self.assertEqual(self.mixer._recovery_journal.load()[(0, 0)], new_raw)
         self.assertEqual(self.cell(), 0)
+        self.mixer.helper.events.clear()
         self.mixer.shutdown_soft_mutes()
-        self.assertAlmostEqual(self.cell(), new_raw, delta=1)
+        self.assertEqual(self.mixer.helper.events, [])
+        self.assertEqual(self.cell(), 0)
+        self.assertEqual(self.config.channel_mutes['states'][0]['raw'], new_raw)
         self.assertFalse(self.mixer._recovery_journal.path.exists())
 
     def test_bus_balance_and_stereo_level_update_journal(self):

@@ -489,7 +489,11 @@ class Mixer(ChannelMuteControls, BusGainControls, DiceMonitoring, RoutingControl
             return
         if self._silenced(mix, col):
             if key not in self._matrix_mutes:
-                self._matrix_mutes[key] = current
+                # On clean restart the device may still be silent. Keep the
+                # saved unmute level, capturing live gain if the device reset.
+                recalled = getattr(self, '_loading_channel_mute', None)
+                self._matrix_mutes[key] = (recalled.get('raw', current)
+                                           if recalled and self._is_zero(current) else current)
                 try:
                     self._save_soft_mutes()  # persist BEFORE the zero write
                 except BaseException:
@@ -502,13 +506,12 @@ class Mixer(ChannelMuteControls, BusGainControls, DiceMonitoring, RoutingControl
             self._restore_cell(mix, col)
 
     def shutdown_soft_mutes(self):
-        """Best-effort clean-exit restoration; failures retain the journal."""
+        """Release solo suppression and keep explicitly muted inputs silent."""
         if not getattr(self, '_recovery_journal', None) or self._pending_recovery or self._pending_output_recovery or getattr(self, '_recovery_corrupt', False):
             return
         with self.helper.transaction():
             self._solos.clear()
-            self._user_mutes.clear()
-            for mix, col in list(self._matrix_mutes):
+            for mix, col in self._matrix_mutes.keys() - self._user_mutes:
                 try:
                     self._restore_cell(mix, col)
                 except Exception as exc:
@@ -527,7 +530,12 @@ class Mixer(ChannelMuteControls, BusGainControls, DiceMonitoring, RoutingControl
                     self._save_mute_memory()
                 except Exception as exc:
                     print(f'FFADO: could not restore output {out_id}: {exc}')
-            self._commit_bus_gains()
+            self._save_bus_gains()
+            if self._user_mutes:
+                self._save_channel_mutes(save_levels=True)
+            # Only failed solo restorations still need manual crash recovery.
+            self._recovery_journal.write({key: raw for key, raw in self._matrix_mutes.items()
+                                          if key not in self._user_mutes})
 
     def _write_gain_cell(self, mix, col, raw):
         """All matrix/fader/stereo gain edits share the same recovery guard."""

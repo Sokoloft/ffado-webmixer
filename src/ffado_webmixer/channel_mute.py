@@ -5,8 +5,8 @@ from .mixer_outputs import serialized_output
 
 
 class ChannelMuteControls:
-    def _save_channel_mutes(self):
-        if getattr(self, '_loading_channel_mutes', False):
+    def _save_channel_mutes(self, *, save_levels=False):
+        if getattr(self, '_loading_channel_mute', None):
             return
         states = ({key: True for key in self._user_mutes} if self._soft_mute()
                   else self._native_channel_mutes)
@@ -14,6 +14,9 @@ class ChannelMuteControls:
                      'states': [{'mix': bus, 'column': col, 'mute': muted}
                                 for (bus, col), muted in sorted(states.items())]}
                     if states else {})
+        if save_levels and self._soft_mute() and states:
+            for item in snapshot['states']:
+                item['raw'] = self._matrix_mutes[item['mix'], item['column']]
         with self.config._save_lock:
             if snapshot == self.config.channel_mutes:
                 return
@@ -34,12 +37,14 @@ class ChannelMuteControls:
         # recovery; preferences must never bypass its gain restoration guard.
         if self._pending_recovery or self._pending_output_recovery or getattr(self, '_recovery_corrupt', False):
             return
-        self._loading_channel_mutes = True
         try:
             for item in saved['states']:
+                if 'raw' in item and item['raw'] > self.roles['fader'][1].get('max', 1):
+                    raise ValueError('Saved channel level exceeds the fader range')
+                self._loading_channel_mute = item
                 self.write(item['mix'], f"ch/{item['column']:02d}", 'mute', item['mute'])
         finally:
-            self._loading_channel_mutes = False
+            self._loading_channel_mute = None
 
     @serialized_output
     def write_native_channel_mute(self, mix, col, value):

@@ -53,9 +53,10 @@ def prepare(app):
     state['original'] = [mixer._get_cell(mixer.roles['fader'][0], 0, col)
                          for col in (0, 1)]
     client = app.test_client()
-    for col in (0, 1):
+    actions = [(0, 'mute'), (0, 'solo')] if mode == 'failure' else [(0, 'mute'), (1, 'mute')]
+    for col, control in actions:
         response = client.post('/api/set', json={
-            'strip': f'ch/{col:02d}', 'control': 'mute', 'value': True, 'mix': 0})
+            'strip': f'ch/{col:02d}', 'control': control, 'value': True, 'mix': 0})
         assert response.status_code == 200, response.data
     state['journal_before'] = mixer._recovery_journal.path.read_text()
     assert all(mixer._get_cell(mixer.roles['fader'][0], 0, col) == 0 for col in (0, 1))
@@ -154,13 +155,13 @@ def run_child(tmp_path, mode, termination=None):
     ('signal', signal.SIGTERM), ('repeat', signal.SIGTERM),
     ('signal', signal.SIGINT), ('return', None), ('bind_failure', None),
 ])
-def test_shutdown_restores_muted_levels_once_and_releases_listener(tmp_path, mode, termination):
+def test_shutdown_keeps_muted_inputs_silent_and_releases_listener(tmp_path, mode, termination):
     result = run_child(tmp_path, mode, termination)
     assert result['cleanup_calls'] == 1
     assert result['closed'] is (mode != 'bind_failure')
     assert result['closed_before_cleanup'] is (mode != 'bind_failure')
     assert result['handler_restored']
-    assert result['levels'] == result['original']
+    assert result['levels'] == [0, 0]
     assert result['journal_after'] is None
     assert not Path(result['journal_path']).exists()
 
@@ -171,7 +172,7 @@ def test_sigterm_keeps_only_failed_restorations_in_recovery_journal(tmp_path):
     assert result['closed']
     assert result['closed_before_cleanup']
     assert result['handler_restored']
-    assert result['levels'] == [result['original'][0], 0]
+    assert result['levels'] == [0, 0]
     failed = result['journal_before']['levels'][1]
     assert result['journal_after']['levels'] == [failed]
     assert json.loads(Path(result['journal_path']).read_text()) == result['journal_after']

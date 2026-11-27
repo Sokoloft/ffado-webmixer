@@ -89,7 +89,11 @@ def test_saved_channel_level_and_bus_gain_survive_restart(tmp_path):
     mixer.write(0, 'ch/00', 'fader', 47)
     level = mixer.read_mix(0)['ch/00']['fader']
     mixer.shutdown_soft_mutes()
+    cell = (mixer.roles['fader'][0], *mixer._coordinates(0, 0))
+    assert mixer.helper.cells[cell] == 0
     restored = start(path, 'saffirepro40', mixer.helper.cells)
+    assert restored.helper.cells[cell] == 0
+    assert restored.mute_recovery_status()['pending'] == 0
     assert restored.read_mix(0)['ch/00']['mute']
     assert restored.read_mix(0)['ch/00']['fader'] == pytest.approx(level)
     assert restored.read_output('bus/0')['level'] == 60
