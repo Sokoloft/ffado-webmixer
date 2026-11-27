@@ -322,10 +322,13 @@ def register(app, backend, description, config, broadcast):
         stereo_bus = (hasattr(backend, 'matrix') and
                       backend.matrix['mode'] in ('dice_db', 'rme_db') and
                       mix in config.settings.get('stereo_buses', []))
+        read_options = {'stereo_bus': True} if stereo_bus else {}
+        if request.args.get('refresh_routes') == '1' and getattr(backend, 'router_path', None):
+            read_options['refresh_routes'] = True
         try:
             # Read both bus legs within one hardware transaction. This keeps
             # the strip level and pan consistent with the matrix editor.
-            mixer_state = backend.read_mix(mix, stereo_bus=True) if stereo_bus else backend.read_mix(mix)
+            mixer_state = backend.read_mix(mix, **read_options)
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
         except Exception as exc:

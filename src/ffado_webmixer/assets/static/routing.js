@@ -80,7 +80,8 @@
   }
   function request(url, body, signal) {
     if (window.ffadoApi) return window.ffadoApi.request(url, {
-      body, device: window.activeFfadoDevice, signal
+      body, device: window.activeFfadoDevice, signal,
+      clientId: url === '/api/router' && body ? window.CLIENT_ID : undefined
     });
     // Standalone routing test harnesses can run without frontend-api.js.
     return fetch(url, body === undefined ? {cache: 'no-store', signal, headers:
@@ -229,7 +230,7 @@
   // Group names are hardware router namespace identifiers, not user-facing
   // labels. Keep the raw destination for FFADO reads/writes and meter keys.
   const ROUTER_GROUP_TITLES = Object.freeze({
-    "1394/out": "Firewire", "1394/in": "Firewire",
+    "1394/out": "FireWire Outputs", "1394/in": "Firewire",
     "adat/out": "ADAT", "adat/in": "ADAT",
     "line/out": "Line Out", "line/in": "Line In",
     "loop": "Loop", "mixer/in": "Mixer Inputs", "mixer/out": "Mixer Outputs",
@@ -242,6 +243,7 @@
   }
   function routedDestinationLabel(destination, selected) {
     const id = shortFfadoLabel(destination);
+    if (destination.startsWith('1394/Out:')) return id.replace(/^Firewire /, 'FireWire Out ');
     // A CrossbarRouter mixer-input destination has a stable identity, while
     // its source can change. Show BOTH, especially if it is disconnected.
     if (!destination.startsWith('Mixer/In:')) return id;
@@ -673,13 +675,15 @@
   function renderCrossbar(data) {
     routeMeterStates.clear();
     const root = $("routingDestinations"); root.replaceChildren();
-    const groups = new Map();
+    // Put the destinations feeding the main faders first, in tab order too.
+    const groups = new Map([['Mixer/In', []]]);
     data.destinations.forEach(destination => {
       const groupName = destination.split(":")[0];
       if (!groups.has(groupName)) groups.set(groupName, []);
       groups.get(groupName).push(destination);
     });
     groups.forEach((destinations, name) => {
+      if (!destinations.length) return;
       const card = document.createElement("section"); card.className = "route-group";
       const h = document.createElement("h3"); h.textContent = routerGroupTitle(name);
       h.title = name; card.appendChild(h);
@@ -719,14 +723,14 @@
             if (window.refreshMatrixStrips && dest.startsWith('Mixer/In:'))
               window.refreshMatrixStrips();
             message(dest + " now receives " + (next || 'Disconnected'));
-          }).catch(e => { select.value = prev; message("Could not route " + dest + ": " + e.message); })
+          }).catch(e => { select.value = prev.startsWith('Mute:') ? '' : prev; message("Could not route " + dest + ": " + e.message); })
             .finally(() => { select.disabled = false; });
         });
         row.append(label, meter, select); card.appendChild(row);
       });
       root.appendChild(card);
     });
-    message("Each destination receives one source. Changing a selector immediately changes hardware routing.");
+    message("Choose a source under Mixer Inputs to feed a mixer fader. Changes apply immediately.");
   }
   // The main mixer polls FFADO once; share that response rather than creating
   // a second hardware polling loop when the Crossbar tab is open.
@@ -824,7 +828,11 @@
     stopPendingRefresh();
     overlay.hidden = true; routeMeterStates.clear(); button.focus();
   }
-  button.addEventListener("click", () => { overlay.hidden = false; changeTab(active); $("routingDialog").focus(); });
+  button.addEventListener("click", () => {
+    overlay.hidden = false;
+    $("routingDialog").focus();
+    changeTab(active);
+  });
   $("routingClose").addEventListener("click", close);
   overlay.addEventListener("mousedown", e => { if (e.target === overlay) close(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !overlay.hidden) close(); });
@@ -985,6 +993,9 @@
     if (active === 'gains' && ['output', 'dice-monitoring', 'name', 'bus-name', 'bus-pair-name', 'bus-stereo', 'output-stereo'].includes(ev.type)) return refresh();
     if (active === "bus" && ev.type === "destination") return refresh();
     if (active === "matrix" && (ev.type === "matrix" || ev.type === "strip" || ev.type === "routing")) return refresh();
-    if (active === "crossbar" && ev.type === "routing") return refresh();
+    // The change handler updates our selector and strips after the POST.
+    // Rebuilding them again on our own event can interrupt the next selection.
+    if (active === "crossbar" && ev.type === "routing" &&
+        (!ev.origin || ev.origin !== window.CLIENT_ID)) return refresh();
   };
 })();

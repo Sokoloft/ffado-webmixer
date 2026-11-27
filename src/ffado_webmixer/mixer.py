@@ -871,9 +871,9 @@ class Mixer(ChannelMuteControls, BusGainControls, DiceMonitoring, RoutingControl
     def _refresh_router_input_sources(self):
         """Read only the available mixer-input destinations from FFADO.
 
-        Called on matrix reads so the matrix also sees changes made by an
-        external router application. A failed router read must not prevent
-        adjusting matrix volumes. No routing or coefficients are written.
+        Called when loading mixer strips or the matrix editor so both views
+        see changes made by an external router application. Keep the last
+        verified labels if FFADO cannot provide a fresh snapshot.
         """
         if not self.router_path or not getattr(self, '_router_input_columns', None):
             return
@@ -892,7 +892,7 @@ class Mixer(ChannelMuteControls, BusGainControls, DiceMonitoring, RoutingControl
             self._remember_router_source(destination, source)
 
     @serialized_output
-    def read_mix(self, mix, *, stereo_bus=False, channels=None):
+    def read_mix(self, mix, *, stereo_bus=False, channels=None, refresh_routes=False):
         """Read a bus and (optionally) its linked right bus in one transaction.
 
         A linked bus derives its fader and balance from the *same* pair of
@@ -904,19 +904,21 @@ class Mixer(ChannelMuteControls, BusGainControls, DiceMonitoring, RoutingControl
             raise ValueError("Stereo state requires a supported left output bus")
         if not 0 <= mix < len(self.mixes):
             raise ValueError("mix out of range")
+        if refresh_routes:
+            self._refresh_router_input_sources()
         out = {}
         selected = set(channels) if channels is not None else None
-        # Only the display label changes when a DICE input is re-routed.
-        # Keep immutable matrix column indices, the names configuration, and
-        # unrelated output routing exactly as they were.
-        live_names = {index: self._router_input_sources[destination]
-                      for destination, index in getattr(self, '_router_input_columns', {}).items()
-                      if destination in getattr(self, '_router_input_sources', {})}
+        router_destinations = {index: destination for destination, index
+                               in getattr(self, '_router_input_columns', {}).items()}
+        router_sources = getattr(self, '_router_input_sources', {})
         for col in self._visible_cols():
             if selected is not None and f'ch/{col:02d}' not in selected:
                 continue
-            display_name = live_names.get(col, self.columns[col])
+            destination = router_destinations.get(col)
+            display_name = router_sources.get(destination, self.columns[col])
             entry = {"name": display_name, "input": display_name}
+            if destination is not None:
+                entry["router_destination"] = destination
             if "fader" in self.roles:
                 path, spec = self.roles["fader"]
                 raw = self._get_cell(path, mix, col)

@@ -178,7 +178,7 @@ def test_browser_device_guards_are_used_for_reads_and_writes():
     peaks = (root/'peak-metering.js').read_text()
     assert 'function deviceFetch(url)' in index
     assert '"X-FFADO-Device": ACTIVE_DEVICE' in index
-    assert "window.ffadoApi.latest('mixer-state', '/api/state?mix=' + mix, {device})" in index
+    assert "window.ffadoApi.latest('mixer-state', '/api/state?mix=' + mix + '&refresh_routes=1', {device})" in index
     assert "headers['X-FFADO-Device'] = options.device" in (root/'frontend-api.js').read_text()
     assert "device: window.activeFfadoDevice" in routing
     assert "'X-FFADO-Device': this.guid" in peaks

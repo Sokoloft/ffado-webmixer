@@ -2096,7 +2096,7 @@ function loadMix(options) {
   var token = ++loadToken;                 // ignore out-of-order replies when clicking quickly
   var mix = currentMix, device = ACTIVE_DEVICE;
   return Promise.all([
-    window.ffadoApi.latest('mixer-state', '/api/state?mix=' + mix, {device}),
+    window.ffadoApi.latest('mixer-state', '/api/state?mix=' + mix + '&refresh_routes=1', {device}),
     window.ffadoApi.latest('mixer-layout', '/api/layout?mix=' + mix, {device})
   ]).then(function (res) {
     if (token !== loadToken || !res[0] || !res[1]) return;

@@ -21,7 +21,7 @@ def simulated_router(model='saffirepro40'):
         assert mixer._router_input_columns['Mixer/In:01'] == 0
         assert mixer._router_input_columns['Mixer/In:02'] == 1
     sources = ['Anlg/In:01', 'Mic/Lin/In:03', '1394/In:01', '1394/In:02',
-               'SPDIF/In:01', 'Mixer/Out:01', 'Mute:00']
+               'SPDIF/In:01', 'SPDIF/In:04', 'Mixer/Out:01', 'Mixer/Out:03', 'Mic/Lin/Inst:02', 'Mute:00']
     routes = {
         'Mixer/In:01': 'Anlg/In:01',
         'Mixer/In:02': 'Mic/Lin/In:03',
@@ -106,6 +106,78 @@ def test_unrelated_crossbar_output_never_renames_input():
         mixer.router_set('Line/Out:01', '')
         assert before == [entry['input'] for entry in mixer.read_mix(0).values()]
         assert 'Line/Out:01' not in mixer._router_input_sources
+
+
+def test_mixer_inputs_9_and_10_route_independently_of_firewire_outputs():
+    pytest.importorskip('flask')
+    from ffado_webmixer.server import create_app
+
+    mixer, config, routes, _ = simulated_router()
+    config.settings['stereo_buses'] = [0]
+    path = mixer.roles['fader'][0]
+    rows = [(8, '09', 'SPDIF/In:01'), (9, '10', '1394/In:02')]
+    for row, number, source in rows:
+        routes[f'Mixer/In:{number}'] = 'Mute:00'
+        routes[f'1394/Out:{number}'] = source
+        for bus in (0, 1):
+            mixer.helper.cells[path, row, bus] = 0
+
+    client = create_app(mixer, {}, config).test_client()
+    assert client.get('/api/router').status_code == 200
+    for row, number, source in rows:
+        strip = f'ch/{row:02d}'
+        destination = f'Mixer/In:{number}'
+        entry = client.get('/api/state?mix=0').json[strip]
+        assert entry['router_destination'] == destination
+        assert entry['input'] == 'Disconnected'
+        assert entry['fader'] == 0
+        before = dict(mixer.helper.cells)
+        assert client.post('/api/router', json={
+            'destination': entry['router_destination'], 'source': source,
+        }).status_code == 200
+        entry = client.get('/api/state?mix=0').json[strip]
+        assert entry['input'] == source
+        assert entry['router_destination'] == destination
+        assert mixer.helper.cells == before
+        assert client.post('/api/set', json={
+            'mix': 0, 'strip': strip, 'control': 'fader', 'value': 75,
+        }).status_code == 200
+        assert client.get('/api/state?mix=0').json[strip]['fader'] == pytest.approx(75, abs=0.1)
+        assert {key for key, value in mixer.helper.cells.items() if value != before[key]} == {
+            (path, row, 0), (path, row, 1),
+        }
+        assert routes[f'1394/Out:{number}'] == source
+
+
+def test_full_mixer_load_reads_sources_changed_outside_webmixer():
+    pytest.importorskip('flask')
+    from ffado_webmixer.server import create_app
+
+    mixer, config, routes, _ = simulated_router()
+    routes.update({'Mixer/In:09': 'Mute:00', 'Mixer/In:10': 'Mute:00'})
+    client = create_app(mixer, {}, config).test_client()
+    assert client.get('/api/router').status_code == 200
+    routes.update({'Mixer/In:09': 'SPDIF/In:01', 'Mixer/In:10': '1394/In:02'})
+
+    state = client.get('/api/state?mix=0&refresh_routes=1').json
+    assert state['ch/08']['input'] == 'SPDIF/In:01'
+    assert state['ch/09']['input'] == '1394/In:02'
+
+
+def test_replace_active_source_on_input_10():
+    pytest.importorskip('flask')
+    from ffado_webmixer.server import create_app
+
+    mixer, config, routes, calls = simulated_router()
+    routes.update({'Mixer/In:10': 'SPDIF/In:04', '1394/Out:10': 'Mic/Lin/In:03'})
+    client = create_app(mixer, {}, config).test_client()
+    for source in ('Mixer/Out:03', 'Mic/Lin/Inst:02', 'SPDIF/In:04'):
+        calls.clear()
+        assert client.post('/api/router', json={'destination': 'Mixer/In:10', 'source': source}).status_code == 200
+        assert [args for method, args in calls if method == 'setConnectionState'] == [
+            (source, 'Mixer/In:10', True)]
+        assert client.get('/api/state?mix=0&refresh_routes=1').json['ch/09']['input'] == source
+        assert routes['1394/Out:10'] == 'Mic/Lin/In:03'
 
 
 def test_invalid_or_failed_write_preserves_previous_source_label():

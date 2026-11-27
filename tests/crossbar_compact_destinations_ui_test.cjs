@@ -31,15 +31,18 @@ nodes.routingOverlay.hidden=true;
 // Use exactly the five group names shown by the real PRO 40 screenshot.
 let selected={
   '1394/Out:01':'Anlg/In:01',
+  '1394/Out:09':'SPDIF/In:03',
+  '1394/Out:10':'SPDIF/In:04',
   'ADAT/Out:01':'Mute:00',
   'Line/Out:01':'Mixer/Out:01',
   'Line/Out:02':'Mute:00',
   'Loop:01':'Mute:00',
   'Mixer/In:01':'Anlg/In:01',
   'Mixer/In:09':'Mute:00',
+  'Mixer/In:10':'Mute:00',
 };
 const readRouter=()=>({
-  sources:['Anlg/In:01','1394/In:01','Mixer/Out:01','Mute:00'],
+  sources:['Anlg/In:01','1394/In:01','Mixer/Out:01','SPDIF/In:03','SPDIF/In:04','Mixer/Out:03','Mic/Lin/Inst:02','Mute:00'],
   destinations:Object.keys(selected),selected:{...selected}
 });
 const fetchFake=(url,opts)=>Promise.resolve({ok:true,json:async()=>{
@@ -65,9 +68,9 @@ const flush=async()=>{for(let n=0;n<18;n++)await Promise.resolve();};
   const cards=nodes.routingDestinations.children;
   assert.equal(cards.length,5,'five distinct hardware router groups');
   assert.deepEqual(cards.map(card=>card.children[0].textContent),
-    ['Firewire','ADAT','Line Out','Loop','Mixer Inputs']);
-  const [firewire,adat,line,loop,mixer]=cards;
-  assert.equal(firewire.children[1].children[0].textContent,'Firewire 1');
+    ['Mixer Inputs','FireWire Outputs','ADAT','Line Out','Loop']);
+  const [mixer,firewire,adat,line,loop]=cards;
+  assert.equal(firewire.children[1].children[0].textContent,'FireWire Out 1');
   assert.equal(adat.children[1].children[0].textContent,'ADAT 1');
   assert.equal(line.children[1].children[0].textContent,'Line Out 1');
   assert.equal(line.children[2].children[0].textContent,'Line Out 2');
@@ -82,11 +85,32 @@ const flush=async()=>{for(let n=0;n<18;n++)await Promise.resolve();};
   assert.equal(line.children[1].children[2].children[2].value,'1394/In:01');
   assert.equal(line.children[1].children[2].children[2].textContent,'Firewire 1');
   assert.equal(line.children[1].children[0].title,'Line/Out:01');
-  assert.equal(cards[0].children[0].title,'1394/Out');
+  assert.equal(firewire.children[0].title,'1394/Out');
   // Selecting a newly displayed name still transmits the original FFADO ID.
   line.children[1].children[2].value='1394/In:01';
   line.children[1].children[2].emit('change'); await flush();
   assert.equal(selected['Line/Out:01'],'1394/In:01');
   assert.equal(line.children[1].children[0].textContent,'Line Out 1');
+  for (const [number, source] of [[9, 'SPDIF/In:04'], [10, 'SPDIF/In:03']]) {
+    const destination = 'Mixer/In:' + String(number).padStart(2, '0');
+    const row = mixer.children.find(child => child.children[2]?.getAttribute('aria-label') === 'Source for ' + destination);
+    const select = row.children[2];
+    assert.equal(select.value, '');
+    select.value = source;
+    select.emit('change');
+    await flush();
+    assert.equal(selected[destination], source);
+    if (number === 10) {
+      for (const [next, label] of [['Mixer/Out:03', 'Bus 3'], ['Mic/Lin/Inst:02', 'Analog 2']]) {
+        select.value = next;
+        select.emit('change');
+        await flush();
+        assert.equal(selected[destination], next);
+        assert.equal(row.children[0].textContent, 'In 10 ← ' + label);
+      }
+    }
+    assert.equal(selected['1394/Out:09'], 'SPDIF/In:03');
+    assert.equal(selected['1394/Out:10'], 'SPDIF/In:04');
+  }
   console.log('Crossbar compact titles, rows, and raw routing IDs passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -243,13 +243,12 @@ class RoutingControls:
                     raise ValueError(f"FFADO refused to {'connect' if enabled else 'disconnect'} {name}")
 
             try:
-                # FFADO's OutputSwitcher disconnects the old source first.
-                # Both operations may raise *after* modifying the device, so
-                # recovery must inspect hardware, not just the return value.
-                if before and not before.startswith('Mute:'):
-                    connect(before, False)
+                # DICE setupRoute replaces the source at this destination.
+                # A separate disable writes a second, silent router config.
                 if source:
                     connect(source, True)
+                else:
+                    connect(before, False)
                 actual = selected()
                 if not (actual == source or (not source and actual.startswith('Mute:'))):
                     raise IOError('FFADO routing readback did not match the requested connection')
@@ -260,10 +259,10 @@ class RoutingControls:
                 try:
                     actual = selected()
                     if actual != before and not (actual.startswith('Mute:') and before.startswith('Mute:')):
-                        if actual and not actual.startswith('Mute:'):
-                            connect(actual, False)
                         if before and not before.startswith('Mute:'):
                             connect(before, True)
+                        elif actual and not actual.startswith('Mute:'):
+                            connect(actual, False)
                     restored = selected()
                     if restored != before and not (restored.startswith('Mute:') and before.startswith('Mute:')):
                         raise IOError(f'expected {before!r}, got {restored!r}')

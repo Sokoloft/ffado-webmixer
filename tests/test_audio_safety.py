@@ -52,9 +52,10 @@ def test_router_restores_previous_connection_after_failure(failure):
             mixer.router_set(DEST, NEW)
     assert routes[DEST] == OLD
     assert mixer._router_input_sources[DEST] == OLD
-    assert (OLD, True) in attempts
-    if failure == 'raise_after':
-        assert (NEW, False) in attempts
+    expected = [(NEW, True)]
+    if failure in ('raise_after', 'bad_readback'):
+        expected.append((OLD, True))
+    assert attempts == expected
 
 
 def test_router_restores_mute_after_connect_raises_after_write():
@@ -82,6 +83,7 @@ def test_router_rollback_failure_is_explicit_and_does_not_update_cache():
 
     def unreliable(path, method, *args):
         if method == 'setConnectionState' and args == (NEW, DEST, True):
+            base(path, method, *args)
             raise IOError('new connection fails')
         if method == 'setConnectionState' and args == (OLD, DEST, True):
             raise IOError('restore fails')
@@ -90,7 +92,7 @@ def test_router_rollback_failure_is_explicit_and_does_not_update_cache():
     mixer.helper.router_call = unreliable
     with pytest.raises(RuntimeError, match='rollback may be incomplete'):
         mixer.router_set(DEST, NEW)
-    assert routes[DEST].startswith('Mute:')
+    assert routes[DEST] == NEW
     assert mixer._router_input_sources[DEST] == OLD  # stale cache, not a verified new route
 
 
@@ -221,7 +223,7 @@ def test_router_disconnect_exception_after_hardware_change_restores_only_target(
     mixer.helper.router_call = break_during_disconnect
     mixer.router_snapshot()
     with pytest.raises(IOError, match='disconnect acknowledged too late'):
-        mixer.router_set(DEST, NEW)
+        mixer.router_set(DEST, '')
     assert routes == before, 'rollback must not disturb other router destinations'
     assert mixer._router_input_sources[DEST] == OLD
     assert not any(method == 'setConnectionState' and args[:2] == (NEW, DEST)

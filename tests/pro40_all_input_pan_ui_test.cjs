@@ -18,6 +18,7 @@ class Node {
   setPointerCapture() {}
 }
 const strips = [], faders = new Map(), writes = [], reads = [];
+let stripActions;
 const state = {};
 const refreshTimers = new Map();
 let timerId = 0;
@@ -33,6 +34,7 @@ const context = vm.createContext({
   currentMix: 0, ACTIVE_DEVICE: 'pro40', FEATURES: {}, GAIN_SCALE: {mode: 'dice_db'},
   STEREO_BUSES: [0], MIXES: Array.from({length: 16}, (_, id) => ({id})),
   FADER_ALLOWED: true, MUTE_ALLOWED: true,
+  pendingStereoLeft: null,
   window: {ffadoApi: {
     latest(key, url, options) {
       assert.equal(options.device, 'pro40');
@@ -45,6 +47,8 @@ const context = vm.createContext({
   document: {createElement() { return new Node(); }},
   shortFfadoLabel: value => value,
   setPinned() {}, setMinimized() {},
+  isPinned() { return true; }, isMin() { return false; },
+  showActionsMenu(button, key, label, actions) { stripActions = actions; },
   makeFader(track, handle, label, change) { faders.set(track, change); return {set() {}}; },
   wheelDir: event => Math.sign(-event.deltaY),
   toast(message) { throw Error(message); },
@@ -72,6 +76,15 @@ const flush = async () => {
 };
 
 (async () => {
+  const input = context.buildStrip('ch/08', {
+    name: 'SPDIF 3', input: 'SPDIF 3', router_destination: 'Mixer/In:09', fader: 0,
+  }, true, false, null);
+  assert.match(input.innerHTML, /<div class="inname"/);
+  assert.equal(input.querySelector('.inname').textContent, 'SPDIF 3');
+  assert.equal(input.querySelector('.inname').handlers.click, undefined);
+  input.querySelector('.strip-more').emit('click', {stopPropagation() {}});
+  assert.equal(stripActions.some(([label]) => label.startsWith('Route ')), false);
+
   for (let col = 0; col < 32; col++) {
     const id = 'ch/' + String(col).padStart(2, '0');
     state[id] = {name: id, input: id, fader: 0, pan: null, pan_available: false};
